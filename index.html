@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Last Signal — A 3D Mystery Escape Game</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23100D11'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23A18449' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23A18449'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/main.css" />
+
+  <!-- Import Map allows bare 'three' and 'three/addons/' imports in ES6 scripts without a bundler -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL Canvas Container -->
+  <div id="game-container" aria-label="3D Game Viewport"></div>
+
+  <!-- Subtle atmospheric vignette & scanline overlay -->
+  <div id="screen-vignette" aria-hidden="true"></div>
+
+  <!-- In-Game HUD (Visible while actively exploring) -->
+  <div id="hud" class="hud hidden" aria-live="polite">
+    <!-- Top-Left: Location & Objective Panel -->
+    <div class="hud-panel objective-panel">
+      <div class="panel-header">
+        <span class="status-dot"></span>
+        <span id="zone-label">SECTOR A // MAIN LABORATORY</span>
+      </div>
+      <div class="objective-title">CURRENT OBJECTIVE</div>
+      <p id="objective-text">
+        Explore the abandoned research laboratory, locate the Control Room, and inspect the Locked Exit.
+      </p>
+    </div>
+
+    <!-- Top-Right: Telemetry & Status -->
+    <div class="hud-panel status-panel">
+      <div class="status-row">
+        <span class="status-key">FLASHLIGHT [F]</span>
+        <span id="flashlight-status" class="status-value status-off">OFF</span>
+      </div>
+      <div class="status-row">
+        <span class="status-key">FACILITY POWER</span>
+        <span id="power-status" class="status-value status-warn">OFFLINE</span>
+      </div>
+      <div class="status-row">
+        <span class="status-key">CONTROL DOOR</span>
+        <span id="door-status" class="status-value status-warn">LOCKED</span>
+      </div>
+      <div class="status-row">
+        <span class="status-key">VIEW MODE [V]</span>
+        <span id="camera-mode-status" class="status-value status-on">3RD PERSON</span>
+      </div>
+      <div class="status-row muted">
+        <span>[J] JOURNAL &nbsp;•&nbsp; [H] HINT &nbsp;•&nbsp; [ESC] PAUSE</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Left: Inventory & Journal Panel -->
+    <div id="inventory-panel" class="hud-panel inventory-panel">
+      <div class="inventory-head-row">
+        <div class="objective-title">INVENTORY &amp; LOGS</div>
+        <span id="journal-count-badge" class="journal-pill">[J] JOURNAL (0)</span>
+      </div>
+      <div id="inventory-list" class="inventory-list">
+        <span class="inventory-empty">No items collected</span>
+      </div>
+    </div>
+
+    <!-- Center Crosshair -->
+    <div id="crosshair" class="crosshair" aria-hidden="true">
+      <span class="crosshair-dot"></span>
+      <span class="crosshair-ring"></span>
+    </div>
+
+    <!-- Clue / Hint / Authorization Message Card -->
+    <div id="clue-toast" class="clue-toast hidden">
+      <div class="clue-header">
+        <span id="clue-badge" class="interaction-badge">CLUE</span>
+        <span id="clue-title" class="clue-title"></span>
+      </div>
+      <p id="clue-body" class="clue-body"></p>
+    </div>
+
+    <!-- Contextual Raycast Interaction Prompt -->
+    <div id="interaction-prompt" class="interaction-prompt hidden">
+      <span id="interaction-badge" class="interaction-badge">INTERACT</span>
+      <span id="interaction-text"></span>
+    </div>
+
+    <!-- Subtle Pointer Lock Re-capture Banner if unlocked without Pause menu -->
+    <div id="click-to-lock-banner" class="lock-banner hidden">
+      Click anywhere on the viewport to resume mouse look
+    </div>
+  </div>
+
+  <!-- Start Screen Overlay -->
+  <div id="start-screen" class="overlay-screen" role="dialog" aria-labelledby="game-title">
+    <div class="overlay-card start-card">
+      <div class="eyebrow">CS460 COMPUTER GRAPHICS • PHASE 1</div>
+      <h1 id="game-title" class="game-title">THE LAST SIGNAL</h1>
+      <p class="subtitle">A 3D Mystery Escape Game</p>
+
+      <p class="story-blurb">
+        You awaken inside Sub-Level 4 of the Aether Signal Research Facility. Emergency red beacons
+        pulse through the dark metallic corridors, facility power is offline, and the exit blast
+        door is sealed. Explore the laboratory and survey the facility before attempting to restore power.
+      </p>
+
+      <div class="controls-grid" aria-label="Game Controls">
+        <div class="control-item"><kbd>W A S D</kbd><span>Move</span></div>
+        <div class="control-item"><kbd>Mouse</kbd><span>Look Around</span></div>
+        <div class="control-item"><kbd>F</kbd><span>Toggle Flashlight</span></div>
+        <div class="control-item"><kbd>Shift</kbd><span>Sprint</span></div>
+        <div class="control-item"><kbd>E</kbd><span>Interact / Collect</span></div>
+        <div class="control-item"><kbd>V</kbd><span>Camera View</span></div>
+        <div class="control-item"><kbd>H</kbd><span>Request Hint</span></div>
+      </div>
+
+      <div class="action-row">
+        <button id="start-btn" class="primary-btn" type="button">
+          <span class="btn-glow"></span>
+          START GAME
+        </button>
+        <div id="character-load-status" class="character-status" aria-live="polite">
+          Preparing survivor character model...
+        </div>
+      </div>
+
+      <p class="credits-line">
+        Music: "Comfortable Mystery" by Kevin MacLeod (incompetech.com), licensed under
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.
+      </p>
+    </div>
+  </div>
+
+  <!-- Pause Menu Overlay -->
+  <div id="pause-screen" class="overlay-screen hidden" role="dialog" aria-labelledby="pause-title">
+    <div class="overlay-card pause-card">
+      <div class="eyebrow">SYSTEM PAUSED</div>
+      <h2 id="pause-title" class="pause-title">SIMULATION SUSPENDED</h2>
+
+      <div class="settings-box">
+        <label class="setting-row" for="sensitivity-slider">
+          <span>Mouse Sensitivity</span>
+          <span id="sensitivity-value" class="mono-val">1.0×</span>
+        </label>
+        <input
+          id="sensitivity-slider"
+          type="range"
+          min="0.3"
+          max="2.5"
+          step="0.1"
+          value="1.0"
+        />
+
+        <div class="audio-sliders-grid">
+          <div class="slider-cell">
+            <label class="setting-row" for="master-volume-slider">
+              <span>Master</span>
+              <span id="master-volume-value" class="mono-val">100%</span>
+            </label>
+            <input id="master-volume-slider" type="range" min="0" max="100" step="1" value="100" />
+          </div>
+
+          <div class="slider-cell">
+            <label class="setting-row" for="music-volume-slider">
+              <span>Music</span>
+              <span id="music-volume-value" class="mono-val">15%</span>
+            </label>
+            <input id="music-volume-slider" type="range" min="0" max="100" step="1" value="15" />
+          </div>
+
+          <div class="slider-cell">
+            <label class="setting-row" for="sfx-volume-slider">
+              <span>SFX</span>
+              <span id="sfx-volume-value" class="mono-val">100%</span>
+            </label>
+            <input id="sfx-volume-slider" type="range" min="0" max="100" step="1" value="100" />
+          </div>
+
+          <div class="slider-cell">
+            <label class="setting-row" for="ambience-volume-slider">
+              <span>Ambience</span>
+              <span id="ambience-volume-value" class="mono-val">25%</span>
+            </label>
+            <input id="ambience-volume-slider" type="range" min="0" max="100" step="1" value="25" />
+          </div>
+        </div>
+
+        <div class="mute-row">
+          <span>Audio Output</span>
+          <button id="mute-btn" class="mute-btn" type="button" aria-pressed="false">
+            MUTE AUDIO
+          </button>
+        </div>
+      </div>
+
+      <div class="controls-grid compact">
+        <div class="control-item"><kbd>W A S D</kbd><span>Move</span></div>
+        <div class="control-item"><kbd>F</kbd><span>Flashlight</span></div>
+        <div class="control-item"><kbd>E</kbd><span>Interact</span></div>
+        <div class="control-item"><kbd>H</kbd><span>Hint</span></div>
+      </div>
+
+      <div class="pause-actions">
+        <button id="resume-btn" class="primary-btn" type="button">RESUME GAME</button>
+        <button id="reset-pos-btn" class="secondary-btn" type="button">RESET POSITION</button>
+        <button id="quit-btn" class="ghost-btn" type="button">RETURN TO TITLE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Electrical Breaker Panel Modal (Puzzle 2) -->
+  <div id="power-panel-modal" class="overlay-screen hidden" role="dialog" aria-labelledby="power-panel-title">
+    <div class="overlay-card power-panel-card">
+      <div class="power-panel-top">
+        <div>
+          <div class="eyebrow">SECTOR C // 480V DISTRIBUTION</div>
+          <h2 id="power-panel-title" class="pause-title">ELECTRICAL BREAKER PANEL</h2>
+        </div>
+        <button id="power-close-x" class="close-x-btn" type="button" aria-label="Close Breaker Panel">
+          ESC
+        </button>
+      </div>
+
+      <div class="power-telemetry-row">
+        <!-- Analog Voltage Gauge -->
+        <div class="gauge-box">
+          <svg viewBox="0 0 180 105" class="voltage-svg" aria-hidden="true">
+            <!-- Arc track -->
+            <path d="M 20 90 A 70 70 0 0 1 160 90" fill="none" stroke="#380D1D" stroke-width="12" stroke-linecap="round" />
+            <!-- Target 640V sweet-spot band -->
+            <path d="M 129 36 A 70 70 0 0 1 147 54" fill="none" stroke="#4bf59b" stroke-width="12" stroke-linecap="butt" opacity="0.7" />
+            <!-- Overload red zone -->
+            <path d="M 149 57 A 70 70 0 0 1 160 90" fill="none" stroke="#ff4757" stroke-width="12" stroke-linecap="round" opacity="0.75" />
+            <!-- Rotating Needle Group -->
+            <g id="voltage-needle" transform="rotate(-90 90 90)">
+              <line x1="90" y1="90" x2="90" y2="28" stroke="#d8c08d" stroke-width="3" stroke-linecap="round" />
+              <circle cx="90" cy="90" r="6" fill="#A18449" />
+            </g>
+          </svg>
+          <div class="gauge-readout">
+            <span id="voltage-readout" class="mono-val">0V</span>
+            <span class="gauge-target">TARGET: 640V</span>
+          </div>
+        </div>
+
+        <!-- Master Panel Status -->
+        <div class="panel-status-box">
+          <div class="objective-title">SYSTEM STATUS</div>
+          <div id="panel-master-led" class="panel-master-led offline">OFFLINE</div>
+          <p id="panel-feedback" class="panel-feedback">
+            Configure the four bus breakers and engage main startup relay.
+          </p>
+        </div>
+      </div>
+
+      <!-- Four Circuit Breaker Switches -->
+      <div id="breaker-switches" class="breaker-grid">
+        <button class="breaker-card" type="button" data-bus="0" aria-pressed="false">
+          <div class="breaker-head">
+            <span class="breaker-led"></span>
+            <span class="breaker-state">OFF</span>
+          </div>
+          <div class="breaker-name">BUS 1 // REACTOR</div>
+          <div class="breaker-volts">240V</div>
+        </button>
+
+        <button class="breaker-card" type="button" data-bus="1" aria-pressed="false">
+          <div class="breaker-head">
+            <span class="breaker-led"></span>
+            <span class="breaker-state">OFF</span>
+          </div>
+          <div class="breaker-name">BUS 2 // AUX SHUNT</div>
+          <div class="breaker-volts">120V</div>
+        </button>
+
+        <button class="breaker-card" type="button" data-bus="2" aria-pressed="false">
+          <div class="breaker-head">
+            <span class="breaker-led"></span>
+            <span class="breaker-state">OFF</span>
+          </div>
+          <div class="breaker-name">BUS 3 // COOLANT</div>
+          <div class="breaker-volts">180V</div>
+        </button>
+
+        <button class="breaker-card" type="button" data-bus="3" aria-pressed="false">
+          <div class="breaker-head">
+            <span class="breaker-led"></span>
+            <span class="breaker-state">OFF</span>
+          </div>
+          <div class="breaker-name">BUS 4 // COMMAND</div>
+          <div class="breaker-volts">220V</div>
+        </button>
+      </div>
+
+      <div class="power-actions">
+        <button id="power-activate-btn" class="primary-btn" type="button">
+          ACTIVATE POWER
+        </button>
+        <button id="power-close-btn" class="ghost-btn" type="button">
+          CLOSE PANEL
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Signal Decoder Terminal Modal (Puzzle 3) -->
+  <div id="decoder-terminal-modal" class="overlay-screen modal-animated hidden" role="dialog" aria-labelledby="decoder-title">
+    <div class="overlay-card decoder-card">
+      <div class="power-panel-top">
+        <div>
+          <div class="eyebrow">SECTOR C // MAIN COMMAND TERMINAL</div>
+          <h2 id="decoder-title" class="pause-title">SIGNAL DECODER INTERFACE</h2>
+        </div>
+        <div class="decoder-header-actions">
+          <button id="decoder-open-journal-btn" class="close-x-btn decoder-journal-btn" type="button" title="Review collected clues without losing your entries">
+            JOURNAL [J]
+          </button>
+          <button id="decoder-close-x" class="close-x-btn" type="button" aria-label="Close Decoder Terminal">
+            ESC
+          </button>
+        </div>
+      </div>
+
+      <!-- Step-by-Step Decoding Instructions -->
+      <div class="decoder-steps" aria-label="Decoding Instructions">
+        <div class="objective-title">DECODING PROCEDURE</div>
+        <ol class="decoder-steps-list">
+          <li><strong>Lock Carrier Frequency:</strong> Choose the emergency band from Dr. Thorne's note.</li>
+          <li><strong>Compute Caesar Shift:</strong> Add that band's <em>Base Index</em> (Hallway Chart) and the <em>Calibration Offset</em> (Control Room Log) using <strong>− / +</strong>.</li>
+          <li><strong>Confirm Transmission:</strong> Verify the readable preview and type the decoded message below.</li>
+        </ol>
+      </div>
+
+      <!-- Animated Signal Waveform Canvas -->
+      <div class="waveform-box">
+        <canvas id="decoder-waveform" width="520" height="84"></canvas>
+        <div class="waveform-meta">
+          <span id="decoder-carrier-status" class="mono-val">CARRIER: STANDBY</span>
+          <span class="gauge-target">CAESAR CIPHER MODULE v2.4</span>
+        </div>
+      </div>
+
+      <!-- Frequency Selector -->
+      <div class="decoder-section">
+        <div class="setting-row">
+          <span>Select Signal Frequency</span>
+          <span id="decoder-freq-readout" class="mono-val">108.4 MHz</span>
+        </div>
+        <div id="decoder-freq-buttons" class="freq-grid">
+          <button class="freq-btn active" type="button" data-freq="108.4">108.4 MHz</button>
+          <button class="freq-btn" type="button" data-freq="216.0">216.0 MHz</button>
+          <button class="freq-btn" type="button" data-freq="432.8">432.8 MHz</button>
+          <button class="freq-btn" type="button" data-freq="865.6">865.6 MHz</button>
+        </div>
+      </div>
+
+      <!-- Encrypted Packet & Live Shift Preview -->
+      <div class="decoder-grid">
+        <div class="decoder-box">
+          <div class="objective-title">ENCRYPTED TRANSMISSION</div>
+          <div id="decoder-ciphertext" class="cipher-text">NGYNARVNWC OJRUNM</div>
+        </div>
+
+        <div class="decoder-box">
+          <div class="objective-title">CIPHER SHIFT</div>
+          <div class="shift-controls">
+            <button id="shift-dec-btn" class="shift-btn" type="button" aria-label="Decrease shift">−</button>
+            <span id="shift-value" class="shift-readout mono-val">0</span>
+            <button id="shift-inc-btn" class="shift-btn" type="button" aria-label="Increase shift">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="decoder-box preview-box">
+        <div class="objective-title">DECODED MESSAGE PREVIEW</div>
+        <div id="decoder-preview" class="preview-text">CARRIER STATIC — TUNE FREQUENCY &amp; SHIFT</div>
+      </div>
+
+      <!-- Decoded Transmission Confirmation Input -->
+      <div class="decoder-section">
+        <label class="setting-row" for="decoder-input">
+          <span>Enter Decoded Transmission</span>
+          <span class="gauge-target">CONFIRM AUTHORIZATION PHRASE</span>
+        </label>
+        <input
+          id="decoder-input"
+          class="decoder-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Type decoded message..."
+        />
+      </div>
+
+      <p id="decoder-feedback" class="panel-feedback decoder-feedback">
+        Tune the carrier frequency, set the Caesar shift derived from your clues, and submit the decoded transmission.
+      </p>
+
+      <div class="power-actions">
+        <button id="decoder-submit-btn" class="primary-btn" type="button">
+          SUBMIT TRANSMISSION
+        </button>
+        <button id="decoder-close-btn" class="ghost-btn" type="button">
+          CLOSE TERMINAL
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Field Journal Modal (Revisit Discovered Clues) -->
+  <div id="journal-modal" class="overlay-screen modal-animated hidden" role="dialog" aria-labelledby="journal-title">
+    <div class="overlay-card journal-card">
+      <div class="power-panel-top">
+        <div>
+          <div class="eyebrow">FIELD LOG // COLLECTED DOCUMENTS</div>
+          <h2 id="journal-title" class="pause-title">RESEARCH JOURNAL</h2>
+        </div>
+        <button id="journal-close-x" class="close-x-btn" type="button" aria-label="Close Journal">
+          ESC
+        </button>
+      </div>
+
+      <div class="journal-layout">
+        <div id="journal-list" class="journal-list">
+          <div class="inventory-empty">No documents recorded yet.</div>
+        </div>
+        <div class="journal-detail">
+          <div class="journal-detail-top">
+            <div id="journal-doc-sector" class="eyebrow">SELECT A DOCUMENT</div>
+            <div class="journal-nav-controls">
+              <button id="journal-prev-btn" class="journal-nav-btn" type="button" aria-label="Previous document" disabled>← PREV</button>
+              <span id="journal-nav-status" class="mono-val journal-nav-status">0 / 0</span>
+              <button id="journal-next-btn" class="journal-nav-btn" type="button" aria-label="Next document" disabled>NEXT →</button>
+            </div>
+          </div>
+          <h3 id="journal-doc-title" class="journal-doc-title">No Entry Selected</h3>
+          <p id="journal-doc-body" class="journal-doc-body">
+            Inspect research notes, reference charts, and transmission logs in the facility to record them here.
+          </p>
+        </div>
+      </div>
+
+      <button id="journal-close-btn" class="ghost-btn" type="button">CLOSE JOURNAL [J / ESC]</button>
+    </div>
+  </div>
+
+  <!-- Emergency Escape Override Modal (Puzzle 4) -->
+  <div id="escape-override-modal" class="overlay-screen modal-animated hidden" role="dialog" aria-labelledby="escape-title">
+    <div class="overlay-card decoder-card escape-card">
+      <div class="power-panel-top">
+        <div>
+          <div class="eyebrow">SECTOR C // AIRLOCK AUTHORIZATION</div>
+          <h2 id="escape-title" class="pause-title">EMERGENCY ESCAPE OVERRIDE</h2>
+        </div>
+        <div class="decoder-header-actions">
+          <button id="escape-open-journal-btn" class="close-x-btn decoder-journal-btn" type="button" title="Review Dr. Thorne's Final Transmission & clues">
+            JOURNAL [J]
+          </button>
+          <button id="escape-close-x" class="close-x-btn" type="button" aria-label="Close Override Terminal">
+            ESC
+          </button>
+        </div>
+      </div>
+
+      <div class="decoder-steps" aria-label="Override Protocol">
+        <div class="objective-title">EMERGENCY OVERRIDE PROTOCOL</div>
+        <ol class="decoder-steps-list">
+          <li><strong>Select Destination &amp; Carrier:</strong> Match the escape system sector and active frequency from your Journal [J].</li>
+          <li><strong>Assemble 3-Digit Fail-Safe PIN:</strong> Combine <em>[Sub-Level #]</em> + <em>[Active Band Base Index]</em> + <em>[Combined Cipher Shift]</em>.</li>
+          <li><strong>Confirm Packet Phrase:</strong> Enter Dr. Thorne's decoded transmission phrase and authorize airlock release.</li>
+        </ol>
+      </div>
+
+      <div class="decoder-section">
+        <div class="setting-row">
+          <span>1. Routing Target System</span>
+          <span class="gauge-target">VERIFY IN FINAL TRANSMISSION</span>
+        </div>
+        <div id="escape-sector-buttons" class="freq-grid">
+          <button class="freq-btn sector-btn active" type="button" data-sector="SECTOR A">SECTOR A</button>
+          <button class="freq-btn sector-btn" type="button" data-sector="SECTOR B">SECTOR B</button>
+          <button class="freq-btn sector-btn" type="button" data-sector="SECTOR C">SECTOR C</button>
+          <button class="freq-btn sector-btn" type="button" data-sector="SECTOR E">SECTOR E</button>
+        </div>
+      </div>
+
+      <div class="decoder-section">
+        <div class="setting-row">
+          <span>2. Emergency Carrier Frequency</span>
+          <span class="gauge-target">LOCK ACTIVE BAND</span>
+        </div>
+        <div id="escape-band-buttons" class="freq-grid">
+          <button class="freq-btn band-btn active" type="button" data-band="108.4">108.4 MHz</button>
+          <button class="freq-btn band-btn" type="button" data-band="216.0">216.0 MHz</button>
+          <button class="freq-btn band-btn" type="button" data-band="432.8">432.8 MHz</button>
+          <button class="freq-btn band-btn" type="button" data-band="865.6">865.6 MHz</button>
+        </div>
+      </div>
+
+      <div class="escape-inputs-grid">
+        <div class="decoder-section">
+          <label class="setting-row" for="escape-pin-input">
+            <span>3. Fail-Safe PIN (3 Digits)</span>
+          </label>
+          <input
+            id="escape-pin-input"
+            class="decoder-input"
+            type="text"
+            maxlength="3"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="3 digits..."
+          />
+        </div>
+
+        <div class="decoder-section">
+          <label class="setting-row" for="escape-phrase-input">
+            <span>4. Decoded Phrase</span>
+          </label>
+          <input
+            id="escape-phrase-input"
+            class="decoder-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Decoded packet..."
+          />
+        </div>
+      </div>
+
+      <p id="escape-feedback" class="panel-feedback decoder-feedback">
+        Verify the emergency instructions from Dr. Thorne's Final Transmission (Journal [J]) to unseal Sector E.
+      </p>
+
+      <div class="power-actions">
+        <button id="escape-submit-btn" class="primary-btn" type="button">
+          AUTHORIZE AIRLOCK OVERRIDE
+        </button>
+        <button id="escape-close-btn" class="ghost-btn" type="button">
+          CLOSE TERMINAL
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real-Time 3D Cinematic Ending Overlay -->
+  <div id="ending-cinematic" class="ending-cinematic hidden" aria-live="polite">
+    <div class="letterbox-bar top"></div>
+    <div id="ending-fade-curtain" class="ending-fade-curtain"></div>
+    <canvas id="ending-title-canvas" class="ending-title-canvas hidden" aria-hidden="true"></canvas>
+    <div class="ending-content">
+      <p id="ending-caption" class="ending-caption"></p>
+      <div id="ending-title-block" class="ending-title-block hidden">
+        <div class="ending-title-halo" aria-hidden="true"></div>
+        <div class="ending-game-title">THE LAST SIGNAL</div>
+        <div class="ending-terminated">TRANSMISSION TERMINATED.</div>
+      </div>
+    </div>
+    <div class="letterbox-bar bottom"></div>
+  </div>
+
+  <!-- Victory Completion Screen & Celebration -->
+  <div id="victory-screen" class="overlay-screen modal-animated hidden" role="dialog" aria-labelledby="victory-title">
+    <canvas id="victory-confetti-canvas" class="victory-confetti-canvas" aria-hidden="true"></canvas>
+
+    <div class="overlay-card victory-card">
+      <div class="victory-burst-glow" aria-hidden="true"></div>
+
+      <div class="victory-header">
+        <div class="eyebrow victory-eyebrow">SUB-LEVEL 4 // EXTRACTION COMPLETE</div>
+        <h2 id="victory-title" class="game-title victory-title">ESCAPE SUCCESSFUL</h2>
+        <div class="victory-accomplished">MISSION ACCOMPLISHED</div>
+        <p class="victory-survived">You survived Project Aether.</p>
+      </div>
+
+      <!-- Glowing 100% Mission Complete Achievement -->
+      <div id="victory-achievement" class="victory-achievement" aria-label="Achievement Unlocked">
+        <div class="achievement-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#d8c08d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="rgba(161, 132, 73, 0.28)" />
+          </svg>
+        </div>
+        <div class="achievement-copy">
+          <div class="achievement-label">ACHIEVEMENT UNLOCKED</div>
+          <div class="achievement-title">100% MISSION COMPLETE</div>
+        </div>
+        <span class="achievement-badge">5 / 5</span>
+      </div>
+
+      <div class="victory-stats-grid" aria-label="Mission Statistics">
+        <div class="victory-stat-box stat-stagger-1">
+          <div class="objective-title">COMPLETION TIME</div>
+          <div id="victory-time" class="victory-stat-val mono-val">00:00</div>
+        </div>
+        <div class="victory-stat-box stat-stagger-2">
+          <div class="objective-title">PUZZLES COMPLETED</div>
+          <div id="victory-puzzles" class="victory-stat-val mono-val">0 / 5</div>
+        </div>
+        <div class="victory-stat-box stat-stagger-3">
+          <div class="objective-title">HINTS USED</div>
+          <div id="victory-hints" class="victory-stat-val mono-val">0</div>
+        </div>
+        <div class="victory-stat-box stat-stagger-4">
+          <div class="objective-title">INCORRECT ATTEMPTS</div>
+          <div id="victory-attempts" class="victory-stat-val mono-val">0</div>
+        </div>
+      </div>
+
+      <div class="victory-actions">
+        <button id="victory-restart-btn" class="primary-btn" type="button">
+          RESTART GAME
+        </button>
+        <button id="victory-menu-btn" class="secondary-btn" type="button">
+          RETURN TO MAIN MENU
+        </button>
+      </div>
+
+      <div class="victory-credits">
+        <div class="objective-title">CREDITS &amp; ATTRIBUTION</div>
+        <p class="credits-line">
+          CS460 Computer Graphics Final Project — <em>The Last Signal</em> (Three.js / WebGL).<br />
+          Music: "Comfortable Mystery" by Kevin MacLeod (incompetech.com), licensed under
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reusable Non-Blocking Puzzle Completion Celebration Overlay (Puzzles 1–4) -->
+  <canvas id="puzzle-celebration-canvas" class="puzzle-celebration-canvas" aria-hidden="true"></canvas>
+  <div id="puzzle-celebration-banner" class="puzzle-celebration-banner hidden" aria-live="polite">
+    <div class="celebrate-check-circle" aria-hidden="true">
+      <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+        <path class="celebrate-check-path" d="M6.5 14.5 L11.5 19.5 L21.5 8.5" stroke="#d8c08d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </div>
+    <div class="celebrate-text">
+      <div id="puzzle-celebration-title" class="celebrate-title">ACCESS GRANTED</div>
+      <div id="puzzle-celebration-subtitle" class="celebrate-subtitle">PUZZLE 1/5 COMPLETED</div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

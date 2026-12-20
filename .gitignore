@@ -1,0 +1,33 @@
+# Local development checkpoints (67+ MB) — keep locally, do not upload to GitHub
+backups/
+
+# OS & desktop clutter
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+
+# Editor / IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs, temporary & scratch files
+*.log
+*.tmp
+*.bak
+*.temp
+tmp/
+temp/
+
+# Dependency / build artifacts if ever added locally
+node_modules/
+.env
+.env.*

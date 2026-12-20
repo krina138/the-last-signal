@@ -1,0 +1,58 @@
+{
+  "_comment": "All 8 Mixamo NPC models and 5 shared NPC animations active (reusing Standing Idle.fbx & Walking.fbx from assets/characters/).",
+  "enabled": true,
+  "characters": {
+    "security_guard": {
+      "model": "assets/characters/npcs/security_guard.fbx",
+      "animations": {
+        "idle": "assets/characters/Standing Idle.fbx",
+        "walk": "assets/characters/Walking.fbx",
+        "radio": "assets/characters/npcs/Looking Around.fbx"
+      }
+    },
+    "survivor_sitting_lab": {
+      "model": "assets/characters/npcs/survivor_1.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Sitting Idle.fbx"
+      }
+    },
+    "survivor_unconscious_lab": {
+      "model": "assets/characters/npcs/survivor_2.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Sleeping Idle.fbx"
+      }
+    },
+    "survivor_hallway": {
+      "model": "assets/characters/npcs/survivor_3.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Sitting Idle.fbx"
+      }
+    },
+    "survivor_exit": {
+      "model": "assets/characters/npcs/survivor_4.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Looking Around.fbx"
+      }
+    },
+    "scientist_typing": {
+      "model": "assets/characters/npcs/scientist_1.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Sitting Idle.fbx",
+        "typing": "assets/characters/npcs/Typing.fbx"
+      }
+    },
+    "scientist_instruments": {
+      "model": "assets/characters/npcs/scientist_2.fbx",
+      "animations": {
+        "idle": "assets/characters/npcs/Looking Around.fbx"
+      }
+    },
+    "scientist_security": {
+      "model": "assets/characters/npcs/scientist_3.fbx",
+      "animations": {
+        "idle": "assets/characters/Standing Idle.fbx",
+        "operate": "assets/characters/npcs/Button Pushing.fbx"
+      }
+    }
+  }
+}
